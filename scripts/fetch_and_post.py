@@ -4,6 +4,10 @@ import sys
 import time
 from datetime import datetime, timezone
 import requests
+import socket
+import urllib3.util.connection as urllib3_cn
+urllib3_cn.allowed_gai_family = lambda: socket.AF_INET
+
 
 from render_reels import LOCALE_TEXT, render_reel
 
