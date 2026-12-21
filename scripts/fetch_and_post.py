@@ -48,7 +48,7 @@ def fetch_todays_matches():
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     url = "https://api.football-data.org/v4/matches"
     headers = {"X-Auth-Token": api_key}
-    params = {"dateFrom": today, "dateTo": today}
+    params = {}
 
     resp = requests.get(url, headers=headers, params=params, timeout=30)
     resp.raise_for_status()
