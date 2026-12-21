@@ -523,8 +523,8 @@ def render_reel(account_key, matches, out_path, audio_path=None):
         return Image.alpha_composite(img, overlay).convert("RGB")
 
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    cmd = ["ffmpeg", "-y", "-f", "rawvideo", "-vcodec", "rawvideo", "-pix_fmt", "rgb24",
-           "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-"]
+         cmd += ["-stream_loop", "-1", "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0",
+             "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k", "-shortest"]
     if audio_path and os.path.exists(audio_path):
         cmd += ["-stream_loop", "-1", "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0",
               "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k", "-shortest"
