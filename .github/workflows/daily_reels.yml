@@ -1,0 +1,60 @@
+name: Daily KronixTV Instagram Reels
+
+on:
+  schedule:
+    # Runs every day at 08:00 UTC (09:00 Morocco / 08:00 UK / 09:00 CET)
+    - cron: "0 8 * * *"
+  workflow_dispatch: # Allows manual 1-click test runs
+
+permissions:
+  contents: write
+
+jobs:
+  generate-and-post:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ffmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-inter fonts-dejavu-core
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Fetch today's matches & render 5 Reels
+        env:
+          FOOTBALL_DATA_API_KEY: ${{ secrets.FOOTBALL_DATA_API_KEY }}
+        run: python scripts/fetch_and_post.py render
+
+      - name: Commit & push Reels to GitHub Pages (free HTTPS CDN)
+        run: |
+          git config user.name "kronixtv-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add docs/reels/
+          git diff --cached --quiet || (git commit -m "chore: daily reels $(date -u +%Y-%m-%d)" && git push)
+
+      - name: Wait for GitHub Pages deploy & publish to Instagram
+        if: ${{ vars.ENABLE_PUBLISH == 'true' }}
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+          IG_USER_ID_MA: ${{ secrets.IG_USER_ID_MA }}
+          IG_ACCESS_TOKEN_MA: ${{ secrets.IG_ACCESS_TOKEN_MA }}
+          IG_USER_ID_FR: ${{ secrets.IG_USER_ID_FR }}
+          IG_ACCESS_TOKEN_FR: ${{ secrets.IG_ACCESS_TOKEN_FR }}
+          IG_USER_ID_DE: ${{ secrets.IG_USER_ID_DE }}
+          IG_ACCESS_TOKEN_DE: ${{ secrets.IG_ACCESS_TOKEN_DE }}
+          IG_USER_ID_ES: ${{ secrets.IG_USER_ID_ES }}
+          IG_ACCESS_TOKEN_ES: ${{ secrets.IG_ACCESS_TOKEN_ES }}
+          IG_USER_ID_UK: ${{ secrets.IG_USER_ID_UK }}
+          IG_ACCESS_TOKEN_UK: ${{ secrets.IG_ACCESS_TOKEN_UK }}
+        run: |
+          sleep 25
+          python scripts/fetch_and_post.py publish
