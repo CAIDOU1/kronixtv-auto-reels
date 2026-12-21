@@ -527,7 +527,7 @@ def render_reel(account_key, matches, out_path, audio_path=None):
            "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-"]
     if audio_path and os.path.exists(audio_path):
         cmd += ["-stream_loop", "-1", "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0",
-                "-c:a", "aac", "-b:a", "128k", "-shortest"]
+              "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k", "-shortest"
     cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "21", "-pix_fmt", "yuv420p",
             "-movflags", "+faststart", out_path]
 
