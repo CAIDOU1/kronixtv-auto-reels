@@ -4,6 +4,7 @@ Inspired by the upcoming KronixTV 2027 theme (kronixtv.com):
 - Deep midnight obsidian-navy gradient with subtle electric-blue stadium glow
 - Custom vector [K] KRONIX TV logo lockup at top
 - Electric blue-to-cyan gradient league headers + sleek eyebrow pill
+- Smart league header labels (numbered matchday, localized Final/Semifinal, or clean league name)
 - Golden-yellow accent reserved for the marquee match & featured badge
 - @kronixtv.* handle + kronixtv.com footer
 - Automatic layouts:
@@ -85,6 +86,13 @@ MONTHS = {
     "en": ["", "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"],
 }
 
+ROUND_TRANSLATIONS = {
+    "fr": {"semi": "DEMI-FINALE", "quarter": "QUART DE FINALE", "r16": "HUITIÈMES", "final": "FINALE"},
+    "de": {"semi": "HALBFINALE", "quarter": "VIERTELFINALE", "r16": "ACHTELFINALE", "final": "FINALE"},
+    "es": {"semi": "SEMIFINAL", "quarter": "CUARTOS", "r16": "OCTAVOS", "final": "FINAL"},
+    "en": {"semi": "SEMIFINAL", "quarter": "QUARTERFINAL", "r16": "ROUND OF 16", "final": "FINAL"},
+}
+
 LOCALE_TEXT = {
     "ma": {
         "handle": "@kronixtv.ma",
@@ -96,7 +104,7 @@ LOCALE_TEXT = {
         "title": "PROGRAMME",
         "subtitle": "LES MATCHS DU JOUR  •  MAROC",
         "featured_prefix": "AFFICHE DU JOUR :",
-        "matchday": lambda n: f"{n}E JOURNÉE" if n else "MATCH DU JOUR",
+        "matchday": lambda n: f"{n}E JOURNÉE" if n else "",
         "cta": "EN DIRECT  •  HEURE DU MAROC",
         "caption_head": "Programme foot du jour (heure du Maroc)",
         "hashtags": "#KronixTV #Football #MatchsDuJour #MarocFoot",
@@ -111,7 +119,7 @@ LOCALE_TEXT = {
         "title": "PROGRAMME",
         "subtitle": "LES MATCHS DU JOUR  •  FRANCE",
         "featured_prefix": "AFFICHE DU JOUR :",
-        "matchday": lambda n: f"{n}E JOURNÉE" if n else "MATCH DU JOUR",
+        "matchday": lambda n: f"{n}E JOURNÉE" if n else "",
         "cta": "EN DIRECT  •  HEURE DE FRANCE",
         "caption_head": "Programme foot du jour (heure de France)",
         "hashtags": "#KronixTV #Foot #MatchsDuJour #ProgrammeTVFoot",
@@ -126,7 +134,7 @@ LOCALE_TEXT = {
         "title": "SPIELPLAN",
         "subtitle": "DIE SPIELE DES TAGES",
         "featured_prefix": "TOPSPIEL:",
-        "matchday": lambda n: f"{n}. SPIELTAG" if n else "SPIELTAG",
+        "matchday": lambda n: f"{n}. SPIELTAG" if n else "",
         "cta": "ALLE SPIELE LIVE  •  CET/CEST",
         "caption_head": "Heutiger Fußball-Spielplan",
         "hashtags": "#KronixTV #Fussball #SpieleDesTages #FussballHeute",
@@ -141,7 +149,7 @@ LOCALE_TEXT = {
         "title": "PARTIDOS",
         "subtitle": "LOS PARTIDOS DE HOY",
         "featured_prefix": "PARTIDAZO:",
-        "matchday": lambda n: f"JORNADA {n}" if n else "PARTIDO DEL DÍA",
+        "matchday": lambda n: f"JORNADA {n}" if n else "",
         "cta": "EN DIRECTO  •  HORA DE ESPAÑA",
         "caption_head": "Partidos de fútbol de hoy",
         "hashtags": "#KronixTV #Futbol #PartidosDeHoy #AgendaFutbol",
@@ -156,12 +164,35 @@ LOCALE_TEXT = {
         "title": "FIXTURES",
         "subtitle": "TODAY'S MATCHES",
         "featured_prefix": "BIG MATCH:",
-        "matchday": lambda n: f"MATCHDAY {n}" if n else "MATCHDAY",
+        "matchday": lambda n: f"MATCHDAY {n}" if n else "",
         "cta": "ALL MATCHES LIVE  •  UK TIME",
         "caption_head": "Today's football fixtures (UK time)",
         "hashtags": "#KronixTV #Football #TodaysFixtures #FootballToday",
     },
 }
+
+
+def format_round_suffix(matchday, round_label, cfg):
+    """Return a clean localized matchday/round string, or empty string if none applies."""
+    if matchday:
+        return cfg["matchday"](matchday)
+    if round_label:
+        rl = round_label.lower()
+        tr = ROUND_TRANSLATIONS[cfg["lang"]]
+        if "semi" in rl:
+            return tr["semi"]
+        if "quarter" in rl:
+            return tr["quarter"]
+        if "round of 16" in rl:
+            return tr["r16"]
+        if "final" in rl:
+            return tr["final"]
+    return ""
+
+
+def format_league_header(league, matchday, round_label, cfg):
+    suffix = format_round_suffix(matchday, round_label, cfg)
+    return f"{league.upper()}  •  {suffix}" if suffix else league.upper()
 
 
 def ease_out_cubic(x):
@@ -314,10 +345,15 @@ def group_matches_by_league(matches):
     groups = []
     seen = {}
     for m in matches:
-        key = (m["league"], m.get("matchday"))
+        key = (m["league"], m.get("matchday"), m.get("round_label", ""))
         if key not in seen:
             seen[key] = len(groups)
-            groups.append({"league": m["league"], "matchday": m.get("matchday"), "matches": []})
+            groups.append({
+                "league": m["league"],
+                "matchday": m.get("matchday"),
+                "round_label": m.get("round_label", ""),
+                "matches": [],
+            })
         groups[seen[key]]["matches"].append(m)
     return groups
 
@@ -357,7 +393,7 @@ def render_card_mode(overlay, matches, cfg, tz_obj, t):
             draw = ImageDraw.Draw(overlay, "RGBA")
             if p_pill > 0.25:
                 ta = int(255 * ease_out_cubic((p_pill - 0.25) / 0.75))
-                label = f"{g['league'].upper()}  •  {cfg['matchday'](g.get('matchday'))}"
+                label = format_league_header(g["league"], g.get("matchday"), g.get("round_label", ""), cfg)
                 bbox = draw.textbbox((0, 0), label, font=f_league)
                 draw.text((x0 + 28, cur_y + (pill_h - (bbox[3] - bbox[1])) / 2 - bbox[1]),
                           label, font=f_league, fill=(WHITE[0], WHITE[1], WHITE[2], ta))
@@ -467,7 +503,7 @@ def render_table_slide(overlay, slide_matches, cfg, tz_obj, slide_t, slide_dur, 
             draw = ImageDraw.Draw(overlay, "RGBA")
             if p > 0.25:
                 ta = int(255 * ease_out_cubic((p - 0.25) / 0.75) * fade_out)
-                label = f"{g['league'].upper()}  •  {cfg['matchday'](g.get('matchday'))}"
+                label = format_league_header(g["league"], g.get("matchday"), g.get("round_label", ""), cfg)
                 bb = draw.textbbox((0, 0), label, font=f_league)
                 draw.text((x0 + 26, cur_y + (pill_h - (bb[3] - bb[1])) / 2 - bb[1]),
                           label, font=f_league, fill=(WHITE[0], WHITE[1], WHITE[2], ta))
@@ -641,6 +677,8 @@ def build_caption(account_key, matches, tz_obj):
     lines = [cfg["caption_head"], ""]
     for m in matches[:15]:
         dt_loc = m["utc_dt"].astimezone(tz_obj)
-        lines.append(f"⚽ {m['home']} vs {m['away']} — {dt_loc.strftime('%H:%M')} ({m['league']})")
+        suffix = format_round_suffix(m.get("matchday"), m.get("round_label", ""), cfg)
+        comp_txt = f"{m['league']} • {suffix.title()}" if suffix and not m.get("matchday") else m["league"]
+        lines.append(f"⚽ {m['home']} vs {m['away']} — {dt_loc.strftime('%H:%M')} ({comp_txt})")
     lines += ["", cfg["hashtags"]]
     return "\n".join(lines)
