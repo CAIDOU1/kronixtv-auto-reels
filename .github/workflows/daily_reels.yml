@@ -1,4 +1,4 @@
-name: Daily KronixTV Instagram Reels
+name: Daily KronixTV Reels (IG + FB)
 
 on:
   schedule:
@@ -51,10 +51,11 @@ jobs:
             echo "No Reel changes to commit."
           fi
 
-      - name: Publish Reels to Instagram
+      - name: Publish Reels to Instagram & Facebook Pages
         if: vars.ENABLE_PUBLISH == 'true'
         env:
           PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
           IG_USER_ID_MA: ${{ secrets.IG_USER_ID_MA }}
           IG_ACCESS_TOKEN_MA: ${{ secrets.IG_ACCESS_TOKEN_MA }}
           IG_USER_ID_FR: ${{ secrets.IG_USER_ID_FR }}
@@ -65,5 +66,10 @@ jobs:
           IG_ACCESS_TOKEN_ES: ${{ secrets.IG_ACCESS_TOKEN_ES }}
           IG_USER_ID_UK: ${{ secrets.IG_USER_ID_UK }}
           IG_ACCESS_TOKEN_UK: ${{ secrets.IG_ACCESS_TOKEN_UK }}
+          FB_PAGE_ID_MA: ${{ secrets.FB_PAGE_ID_MA }}
+          FB_PAGE_ID_FR: ${{ secrets.FB_PAGE_ID_FR }}
+          FB_PAGE_ID_DE: ${{ secrets.FB_PAGE_ID_DE }}
+          FB_PAGE_ID_ES: ${{ secrets.FB_PAGE_ID_ES }}
+          FB_PAGE_ID_UK: ${{ secrets.FB_PAGE_ID_UK }}
         run: |
           python3 scripts/fetch_and_post.py publish
