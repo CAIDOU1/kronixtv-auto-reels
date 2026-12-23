@@ -2,48 +2,57 @@ name: Daily KronixTV Instagram Reels
 
 on:
   schedule:
-    # Runs every day at 08:00 UTC (09:00 Morocco / 08:00 UK / 09:00 CET)
-    - cron: "0 8 * * *"
-  workflow_dispatch: # Allows manual 1-click test runs
+    # Off-peak UTC minute (06:23 UTC = 07:23 Morocco/CET, 06:23 UK) to avoid GitHub queue delays
+    - cron: '23 6 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  generate-and-post:
+  render-and-post:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: '3.11'
 
-      - name: Install ffmpeg and fonts
+      - name: Install system packages (ffmpeg + fonts)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-inter fonts-dejavu-core
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core fonts-liberation
 
       - name: Install Python dependencies
-        run: pip install -r requirements.txt
+        run: |
+          pip install --quiet -r requirements.txt
 
-      - name: Fetch today's matches & render 5 Reels
+      - name: Render daily localized Reels
         env:
           FOOTBALL_DATA_API_KEY: ${{ secrets.FOOTBALL_DATA_API_KEY }}
-        run: python scripts/fetch_and_post.py render
+        run: |
+          mkdir -p docs/reels
+          python3 scripts/fetch_and_post.py render
 
-      - name: Commit & push Reels to GitHub Pages (free HTTPS CDN)
+      - name: Commit & push generated Reels to GitHub Pages
         run: |
           git config user.name "kronixtv-bot"
-          git config user.email "bot@users.noreply.github.com"
-          mkdir -p docs/reels
-          git add docs/reels/
-          git diff --cached --quiet || (git commit -m "chore: daily reels $(date -u +%Y-%m-%d)" && git push)
+          git config user.email "actions@github.com"
+          git add -A docs/reels/
+          if ! git diff --cached --quiet; then
+            git commit -m "Update daily Reels $(date -u +'%Y-%m-%d')"
+            git push
+          else
+            echo "No Reel changes to commit."
+          fi
 
-      - name: Wait for GitHub Pages deploy & publish to Instagram
-        if: ${{ vars.ENABLE_PUBLISH == 'true' }}
+      - name: Publish Reels to Instagram
+        if: vars.ENABLE_PUBLISH == 'true'
         env:
           PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
           IG_USER_ID_MA: ${{ secrets.IG_USER_ID_MA }}
@@ -57,5 +66,4 @@ jobs:
           IG_USER_ID_UK: ${{ secrets.IG_USER_ID_UK }}
           IG_ACCESS_TOKEN_UK: ${{ secrets.IG_ACCESS_TOKEN_UK }}
         run: |
-          sleep 25
-          python scripts/fetch_and_post.py publish
+          python3 scripts/fetch_and_post.py publish
