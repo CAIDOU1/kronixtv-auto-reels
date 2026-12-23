@@ -1,8 +1,9 @@
 """Fetch today's top football fixtures (football-data.org + free ESPN public feeds),
-smart-pick the marquee clash, render 5 localized Reels, and auto-post across ALL 15 accounts:
+smart-pick the marquee clash, render 5 localized Reels, and auto-post across ALL 20 accounts:
 - 5 Instagram accounts (Reels, with settled 5.5s cover thumbnail)
 - 5 Facebook Pages (Reels, auto-fetching Page token from System User token)
 - 5 Threads profiles (Video posts, auto-fetching Threads User ID + 500-byte safe caption)
+- 5 YouTube channels (Shorts, pure requests resumable upload — zero extra libraries!)
 
 Upgrades included:
 1. Clears yesterday's docs/reels/* before rendering -> NEVER re-posts stale videos on 0-match days.
@@ -13,7 +14,7 @@ Upgrades included:
 4. Smart marquee match scoring (big clubs + finals + top competitions get the golden border).
 5. Dynamic hashtags matching ONLY today's actual competitions.
 6. Sets thumb_offset="5500" on Instagram so the grid shows the settled 5.5s frame as the cover.
-7. Auto-posts to Facebook Pages Reels + Threads Video posts using your public GitHub Pages MP4s.
+7. Auto-posts to Facebook Pages Reels + Threads Video posts + YouTube Shorts.
 8. Automatic retries on transient API errors + per-account publish summary report.
 """
 import glob
@@ -134,13 +135,22 @@ def _trim_threads_caption(text, max_bytes=490):
     lines = text.splitlines()
     while lines and len("\n".join(lines).encode("utf-8")) > max_bytes:
         if len(lines) > 3:
-            lines.pop(-2)  # drop match lines before hashtags
+            lines.pop(-2)
         else:
             break
     out = "\n".join(lines)
     if len(out.encode("utf-8")) <= max_bytes:
         return out
     return out.encode("utf-8")[: max_bytes - 1].decode("utf-8", errors="ignore").rstrip() + "…"
+
+
+def _build_youtube_title(caption):
+    first_line = (caption.splitlines()[0] if caption else "Today's Football Matches").strip()
+    suffix = " #Shorts"
+    max_base = 100 - len(suffix)
+    if len(first_line) > max_base:
+        first_line = first_line[: max_base - 1].rstrip() + "…"
+    return f"{first_line}{suffix}"
 
 
 def fetch_football_data_matches():
@@ -480,6 +490,70 @@ def publish_video_to_threads(threads_token, video_url, caption):
     raise RuntimeError(f"Threads publish failed: {last_err}")
 
 
+def publish_short_to_youtube(client_id, client_secret, refresh_token, mp4_path, caption, privacy_status="private"):
+    """Upload vertical MP4 as a YouTube Short via OAuth2 refresh token + resumable upload."""
+    tok_resp = requests.post(
+        "https://oauth2.googleapis.com/token",
+        data={
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "refresh_token": refresh_token,
+            "grant_type": "refresh_token",
+        },
+        timeout=20,
+    )
+    tok_data = tok_resp.json()
+    if "access_token" not in tok_data:
+        raise RuntimeError(f"YouTube token refresh failed: {tok_data}")
+    access_token = tok_data["access_token"]
+
+    title = _build_youtube_title(caption)
+    description = f"{caption}\n\n#Shorts" if "#shorts" not in caption.lower() else caption
+    metadata = {
+        "snippet": {
+            "title": title,
+            "description": description[:5000],
+            "categoryId": "17",  # Sports
+        },
+        "status": {
+            "privacyStatus": privacy_status,
+            "selfDeclaredMadeForKids": False,
+        },
+    }
+
+    file_size = os.path.getsize(mp4_path)
+    init_resp = requests.post(
+        "https://www.googleapis.com/upload/youtube/v3/videos",
+        params={"uploadType": "resumable", "part": "snippet,status"},
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json; charset=UTF-8",
+            "X-Upload-Content-Length": str(file_size),
+            "X-Upload-Content-Type": "video/mp4",
+        },
+        json=metadata,
+        timeout=30,
+    )
+    if init_resp.status_code not in (200, 201) or "Location" not in init_resp.headers:
+        raise RuntimeError(f"YouTube upload init failed ({init_resp.status_code}): {init_resp.text[:300]}")
+
+    upload_url = init_resp.headers["Location"]
+    with open(mp4_path, "rb") as vf:
+        up_resp = requests.put(
+            upload_url,
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "video/mp4",
+                "Content-Length": str(file_size),
+            },
+            data=vf,
+            timeout=180,
+        )
+    if up_resp.status_code not in (200, 201):
+        raise RuntimeError(f"YouTube upload PUT failed ({up_resp.status_code}): {up_resp.text[:300]}")
+    return up_resp.json().get("id", "uploaded")
+
+
 def mode_render():
     _clean_reels_dir()
     matches = fetch_todays_matches()
@@ -505,6 +579,10 @@ def mode_publish():
         return
 
     shared_meta_token = os.environ.get("META_ACCESS_TOKEN", "").strip()
+    yt_client_id = os.environ.get("YT_CLIENT_ID", "").strip()
+    yt_client_secret = os.environ.get("YT_CLIENT_SECRET", "").strip()
+    yt_privacy = os.environ.get("YT_PRIVACY", "private").strip() or "private"
+
     results = []
 
     for key in ACCOUNTS:
@@ -514,23 +592,35 @@ def mode_publish():
         fb_page_id = os.environ.get(f"FB_PAGE_ID_{key_u}", "").strip()
         meta_token = shared_meta_token or os.environ.get(f"IG_ACCESS_TOKEN_{key_u}", "").strip()
         threads_token = os.environ.get(f"THREADS_ACCESS_TOKEN_{key_u}", "").strip()
+        yt_refresh = os.environ.get(f"YT_REFRESH_TOKEN_{key_u}", "").strip()
 
-        cap_path = os.path.join(REELS_DIR, cfg["filename"].replace(".mp4", "_caption.txt"))
+        mp4_path = os.path.join(REELS_DIR, cfg["filename"])
+        cap_path = mp4_path.replace(".mp4", "_caption.txt")
         if not os.path.exists(cap_path):
-            results.append((f"{cfg['handle']} [IG]", "SKIPPED (no matches today)"))
-            results.append((f"{cfg['handle']} [FB]", "SKIPPED (no matches today)"))
-            results.append((f"{cfg['handle']} [TH]", "SKIPPED (no matches today)"))
+            for plat in ("IG", "FB", "TH", "YT"):
+                results.append((f"{cfg['handle']} [{plat}]", "SKIPPED (no matches today)"))
             continue
 
         with open(cap_path, "r", encoding="utf-8") as f:
             caption = f.read()
 
+        # YouTube Shorts uploads local MP4 directly (no need to wait for GitHub Pages)
+        if yt_client_id and yt_client_secret and yt_refresh and os.path.exists(mp4_path):
+            try:
+                yt_id = publish_short_to_youtube(yt_client_id, yt_client_secret, yt_refresh, mp4_path, caption, yt_privacy)
+                results.append((f"{cfg['handle']} [YT]", f"PUBLISHED ({yt_id}, {yt_privacy})"))
+            except Exception as exc:
+                print(f"ERROR publishing YT {cfg['handle']}: {exc}")
+                results.append((f"{cfg['handle']} [YT]", f"ERROR ({exc})"))
+        else:
+            results.append((f"{cfg['handle']} [YT]", "SKIPPED (missing secret)"))
+
+        # Meta platforms fetch from public GitHub Pages URL
         video_url = f"{pages_base_url}/reels/{cfg['filename']}?t={int(time.time())}"
         print(f"Waiting for public URL for {cfg['handle']}: {video_url}")
         if not wait_for_public_url(video_url, timeout=180):
-            results.append((f"{cfg['handle']} [IG]", "FAILED (URL timeout)"))
-            results.append((f"{cfg['handle']} [FB]", "FAILED (URL timeout)"))
-            results.append((f"{cfg['handle']} [TH]", "FAILED (URL timeout)"))
+            for plat in ("IG", "FB", "TH"):
+                results.append((f"{cfg['handle']} [{plat}]", "FAILED (URL timeout)"))
             continue
 
         # Instagram Reel
