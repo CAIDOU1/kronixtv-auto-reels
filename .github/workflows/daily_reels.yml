@@ -1,4 +1,4 @@
-name: Daily KronixTV Reels (IG + FB)
+name: Daily KronixTV Reels (IG + FB + Threads)
 
 on:
   schedule:
@@ -12,7 +12,7 @@ permissions:
 jobs:
   render-and-post:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -51,7 +51,7 @@ jobs:
             echo "No Reel changes to commit."
           fi
 
-      - name: Publish Reels to Instagram & Facebook Pages
+      - name: Publish Reels to Instagram, Facebook Pages & Threads
         if: vars.ENABLE_PUBLISH == 'true'
         env:
           PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
@@ -71,5 +71,10 @@ jobs:
           FB_PAGE_ID_DE: ${{ secrets.FB_PAGE_ID_DE }}
           FB_PAGE_ID_ES: ${{ secrets.FB_PAGE_ID_ES }}
           FB_PAGE_ID_UK: ${{ secrets.FB_PAGE_ID_UK }}
+          THREADS_ACCESS_TOKEN_MA: ${{ secrets.THREADS_ACCESS_TOKEN_MA }}
+          THREADS_ACCESS_TOKEN_FR: ${{ secrets.THREADS_ACCESS_TOKEN_FR }}
+          THREADS_ACCESS_TOKEN_DE: ${{ secrets.THREADS_ACCESS_TOKEN_DE }}
+          THREADS_ACCESS_TOKEN_ES: ${{ secrets.THREADS_ACCESS_TOKEN_ES }}
+          THREADS_ACCESS_TOKEN_UK: ${{ secrets.THREADS_ACCESS_TOKEN_UK }}
         run: |
           python3 scripts/fetch_and_post.py publish
