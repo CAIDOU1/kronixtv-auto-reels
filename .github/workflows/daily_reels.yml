@@ -1,4 +1,4 @@
-name: Daily KronixTV Reels (IG + FB + Threads)
+name: Daily KronixTV Reels (IG + FB + Threads + YT)
 
 on:
   schedule:
@@ -12,7 +12,7 @@ permissions:
 jobs:
   render-and-post:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
@@ -51,7 +51,7 @@ jobs:
             echo "No Reel changes to commit."
           fi
 
-      - name: Publish Reels to Instagram, Facebook Pages & Threads
+      - name: Publish Reels to Instagram, Facebook Pages, Threads & YouTube Shorts
         if: vars.ENABLE_PUBLISH == 'true'
         env:
           PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
@@ -76,5 +76,13 @@ jobs:
           THREADS_ACCESS_TOKEN_DE: ${{ secrets.THREADS_ACCESS_TOKEN_DE }}
           THREADS_ACCESS_TOKEN_ES: ${{ secrets.THREADS_ACCESS_TOKEN_ES }}
           THREADS_ACCESS_TOKEN_UK: ${{ secrets.THREADS_ACCESS_TOKEN_UK }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN_MA: ${{ secrets.YT_REFRESH_TOKEN_MA }}
+          YT_REFRESH_TOKEN_FR: ${{ secrets.YT_REFRESH_TOKEN_FR }}
+          YT_REFRESH_TOKEN_DE: ${{ secrets.YT_REFRESH_TOKEN_DE }}
+          YT_REFRESH_TOKEN_ES: ${{ secrets.YT_REFRESH_TOKEN_ES }}
+          YT_REFRESH_TOKEN_UK: ${{ secrets.YT_REFRESH_TOKEN_UK }}
+          YT_PRIVACY: ${{ vars.YT_PRIVACY || 'private' }}
         run: |
           python3 scripts/fetch_and_post.py publish
