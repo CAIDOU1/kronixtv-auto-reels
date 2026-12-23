@@ -1,15 +1,18 @@
 """Fetch today's top football fixtures (football-data.org + free ESPN public feeds),
-smart-pick the marquee clash, render 5 localized Reels, and auto-post via Meta Graph API.
+smart-pick the marquee clash, render 5 localized Reels, and auto-post via Meta Graph API
+to BOTH Instagram Reels AND Facebook Pages Reels across all 5 KronixTV accounts.
 
 Upgrades included:
 1. Clears yesterday's docs/reels/* before rendering -> NEVER re-posts stale videos on 0-match days.
 2. Merges free ESPN public scoreboard feeds (Europa League, Conference League, Supercoppa Italiana,
-   Supercopa de España, FA Cup, Carabao Cup, Copa del Rey, Coppa Italia, DFB-Pokal, Coupe de France, AFCON).
+   Supercopa de España, Trophée des Champions, FA Cup, Carabao Cup, Copa del Rey, Coppa Italia,
+   DFB-Pokal, Coupe de France, AFCON).
 3. Automatic deduplication across sources (never lists the same fixture twice).
 4. Smart marquee match scoring (big clubs + finals + top competitions get the golden border).
 5. Dynamic hashtags matching ONLY today's actual competitions.
-6. Sets thumb_offset="5500" so Instagram shows the settled 5.5s frame as the grid cover.
-7. Automatic retries on transient Meta API errors + per-account publish summary report.
+6. Sets thumb_offset="5500" on Instagram so the grid shows the settled 5.5s frame as the cover.
+7. Auto-posts to Facebook Pages Reels using the same System User token (auto-fetches Page token).
+8. Automatic retries on transient Meta API errors + per-account publish summary report.
 """
 import glob
 import os
@@ -289,11 +292,11 @@ def publish_reel_to_instagram(ig_user_id, access_token, video_url, caption):
     )
     create_data = create_resp.json()
     if "id" not in create_data:
-        raise RuntimeError(f"Failed creating media container: {create_data}")
+        raise RuntimeError(f"Failed creating IG media container: {create_data}")
     creation_id = create_data["id"]
 
     for _ in range(30):
-        time.sleep(6)
+        time.sleep(8)
         status_resp = requests.get(
             f"{base}/{creation_id}",
             params={"fields": "status_code,status", "access_token": access_token},
@@ -301,7 +304,7 @@ def publish_reel_to_instagram(ig_user_id, access_token, video_url, caption):
         )
         status_data = status_resp.json()
         code = status_data.get("status_code")
-        print(f"  Container {creation_id} status: {code}")
+        print(f"  IG container {creation_id} status: {code}")
         if code == "FINISHED":
             break
         if code == "ERROR":
@@ -323,9 +326,77 @@ def publish_reel_to_instagram(ig_user_id, access_token, video_url, caption):
         err_obj = pub_data.get("error", {})
         if err_obj.get("is_transient") or attempt < 3:
             wait_s = attempt * 8
-            print(f"  Publish retry {attempt}/3 in {wait_s}s after: {err_obj.get('message')}")
+            print(f"  IG publish retry {attempt}/3 in {wait_s}s after: {err_obj.get('message')}")
             time.sleep(wait_s)
-    raise RuntimeError(f"Failed publishing Reel: {last_err}")
+    raise RuntimeError(f"Failed publishing IG Reel: {last_err}")
+
+
+def get_page_access_token(page_id, system_token):
+    base = f"https://graph.facebook.com/{GRAPH_API_VERSION}"
+    resp = requests.get(
+        f"{base}/{page_id}",
+        params={"fields": "access_token", "access_token": system_token},
+        timeout=20,
+    )
+    data = resp.json()
+    if "access_token" not in data:
+        raise RuntimeError(f"Could not fetch Page token for {page_id}: {data}")
+    return data["access_token"]
+
+
+def publish_reel_to_facebook_page(page_id, system_token, video_url, caption):
+    """3-step Facebook Page Reels publishing flow using a public hosted video URL."""
+    base = f"https://graph.facebook.com/{GRAPH_API_VERSION}"
+    page_token = get_page_access_token(page_id, system_token)
+
+    # Step 1: Initialize upload session
+    start_resp = requests.post(
+        f"{base}/{page_id}/video_reels",
+        json={"upload_phase": "start", "access_token": page_token},
+        timeout=30,
+    )
+    start_data = start_resp.json()
+    if "video_id" not in start_data:
+        raise RuntimeError(f"FB start failed: {start_data}")
+    video_id = start_data["video_id"]
+
+    # Step 2: Hand public MP4 URL to rupload.facebook.com
+    upload_url = f"https://rupload.facebook.com/video-upload/{GRAPH_API_VERSION}/{video_id}"
+    up_resp = requests.post(
+        upload_url,
+        headers={
+            "Authorization": f"OAuth {page_token}",
+            "file_url": video_url,
+        },
+        timeout=60,
+    )
+    up_data = up_resp.json()
+    if not up_data.get("success"):
+        raise RuntimeError(f"FB upload failed: {up_data}")
+
+    # Step 3: Publish Reel (with retries)
+    last_err = None
+    for attempt in range(1, 4):
+        fin_resp = requests.post(
+            f"{base}/{page_id}/video_reels",
+            data={
+                "access_token": page_token,
+                "video_id": video_id,
+                "upload_phase": "finish",
+                "video_state": "PUBLISHED",
+                "description": caption,
+            },
+            timeout=30,
+        )
+        fin_data = fin_resp.json()
+        if fin_data.get("success"):
+            return video_id
+        last_err = fin_data
+        if attempt < 3:
+            wait_s = attempt * 8
+            print(f"  FB publish retry {attempt}/3 in {wait_s}s after: {fin_data}")
+            time.sleep(wait_s)
+    raise RuntimeError(f"FB finish failed: {last_err}")
 
 
 def mode_render():
@@ -349,21 +420,28 @@ def mode_render():
 def mode_publish():
     pages_base_url = os.environ.get("PAGES_BASE_URL", "").rstrip("/")
     if not pages_base_url:
-        print("PAGES_BASE_URL not set; skipping Instagram publishing.")
+        print("PAGES_BASE_URL not set; skipping publishing.")
         return
 
+    shared_meta_token = os.environ.get("META_ACCESS_TOKEN", "").strip()
     results = []
+
     for key in ACCOUNTS:
         cfg = LOCALE_TEXT[key]
-        ig_user_id = os.environ.get(f"IG_USER_ID_{key.upper()}", "").strip()
-        token = os.environ.get(f"IG_ACCESS_TOKEN_{key.upper()}", "").strip()
-        if not ig_user_id or not token:
-            results.append((cfg["handle"], "SKIPPED (missing secret)"))
-            continue
+        key_u = key.upper()
+        ig_user_id = os.environ.get(f"IG_USER_ID_{key_u}", "").strip()
+        fb_page_id = os.environ.get(f"FB_PAGE_ID_{key_u}", "").strip()
+        token = shared_meta_token or os.environ.get(f"IG_ACCESS_TOKEN_{key_u}", "").strip()
 
         cap_path = os.path.join(REELS_DIR, cfg["filename"].replace(".mp4", "_caption.txt"))
         if not os.path.exists(cap_path):
-            results.append((cfg["handle"], "SKIPPED (no matches today)"))
+            results.append((f"{cfg['handle']} [IG]", "SKIPPED (no matches today)"))
+            results.append((f"{cfg['handle']} [FB]", "SKIPPED (no matches today)"))
+            continue
+
+        if not token:
+            results.append((f"{cfg['handle']} [IG]", "SKIPPED (missing token)"))
+            results.append((f"{cfg['handle']} [FB]", "SKIPPED (missing token)"))
             continue
 
         with open(cap_path, "r", encoding="utf-8") as f:
@@ -372,19 +450,35 @@ def mode_publish():
         video_url = f"{pages_base_url}/reels/{cfg['filename']}?t={int(time.time())}"
         print(f"Waiting for public URL for {cfg['handle']}: {video_url}")
         if not wait_for_public_url(video_url, timeout=180):
-            results.append((cfg["handle"], "FAILED (URL timeout)"))
+            results.append((f"{cfg['handle']} [IG]", "FAILED (URL timeout)"))
+            results.append((f"{cfg['handle']} [FB]", "FAILED (URL timeout)"))
             continue
 
-        try:
-            post_id = publish_reel_to_instagram(ig_user_id, token, video_url, caption)
-            results.append((cfg["handle"], f"PUBLISHED ({post_id})"))
-        except Exception as exc:
-            print(f"ERROR publishing {cfg['handle']}: {exc}")
-            results.append((cfg["handle"], f"ERROR ({exc})"))
+        # Instagram Reel
+        if ig_user_id:
+            try:
+                post_id = publish_reel_to_instagram(ig_user_id, token, video_url, caption)
+                results.append((f"{cfg['handle']} [IG]", f"PUBLISHED ({post_id})"))
+            except Exception as exc:
+                print(f"ERROR publishing IG {cfg['handle']}: {exc}")
+                results.append((f"{cfg['handle']} [IG]", f"ERROR ({exc})"))
+        else:
+            results.append((f"{cfg['handle']} [IG]", "SKIPPED (missing IG_USER_ID)"))
+
+        # Facebook Page Reel
+        if fb_page_id:
+            try:
+                fb_id = publish_reel_to_facebook_page(fb_page_id, token, video_url, caption)
+                results.append((f"{cfg['handle']} [FB]", f"PUBLISHED ({fb_id})"))
+            except Exception as exc:
+                print(f"ERROR publishing FB {cfg['handle']}: {exc}")
+                results.append((f"{cfg['handle']} [FB]", f"ERROR ({exc})"))
+        else:
+            results.append((f"{cfg['handle']} [FB]", "SKIPPED (missing FB_PAGE_ID)"))
 
     print("\n=== PUBLISH SUMMARY ===")
-    for handle, status in results:
-        print(f"  {handle}: {status}")
+    for label, status in results:
+        print(f"  {label}: {status}")
 
 
 if __name__ == "__main__":
