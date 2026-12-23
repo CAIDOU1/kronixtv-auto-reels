@@ -1,0 +1,34 @@
+name: Refresh Threads Tokens (Monthly)
+
+on:
+  schedule:
+    # Runs automatically on the 1st of every month at 04:17 UTC (off-peak)
+    - cron: '17 4 1 * *'
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install requests
+        run: pip install --quiet requests
+
+      - name: Refresh Threads 60-day tokens & update GitHub secrets
+        env:
+          GH_TOKEN: ${{ secrets.GH_SECRETS_PAT }}
+          THREADS_ACCESS_TOKEN_MA: ${{ secrets.THREADS_ACCESS_TOKEN_MA }}
+          THREADS_ACCESS_TOKEN_FR: ${{ secrets.THREADS_ACCESS_TOKEN_FR }}
+          THREADS_ACCESS_TOKEN_DE: ${{ secrets.THREADS_ACCESS_TOKEN_DE }}
+          THREADS_ACCESS_TOKEN_ES: ${{ secrets.THREADS_ACCESS_TOKEN_ES }}
+          THREADS_ACCESS_TOKEN_UK: ${{ secrets.THREADS_ACCESS_TOKEN_UK }}
+        run: python3 scripts/refresh_threads_tokens.py
