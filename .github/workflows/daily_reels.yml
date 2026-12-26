@@ -1,4 +1,4 @@
-name: Daily KronixTV Reels (IG + FB + Threads + YT)
+name: Daily KronixTV Reels (IG + FB + Threads + YT + TT)
 
 on:
   schedule:
@@ -12,7 +12,7 @@ permissions:
 jobs:
   render-and-post:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
@@ -51,7 +51,7 @@ jobs:
             echo "No Reel changes to commit."
           fi
 
-      - name: Publish Reels to Instagram, Facebook Pages, Threads & YouTube Shorts
+      - name: Publish Reels to IG, FB, Threads, YouTube Shorts & TikTok
         if: vars.ENABLE_PUBLISH == 'true'
         env:
           PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
@@ -84,5 +84,14 @@ jobs:
           YT_REFRESH_TOKEN_ES: ${{ secrets.YT_REFRESH_TOKEN_ES }}
           YT_REFRESH_TOKEN_UK: ${{ secrets.YT_REFRESH_TOKEN_UK }}
           YT_PRIVACY: ${{ vars.YT_PRIVACY || 'private' }}
+          TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
+          TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+          TIKTOK_REFRESH_TOKEN_MA: ${{ secrets.TIKTOK_REFRESH_TOKEN_MA }}
+          TIKTOK_REFRESH_TOKEN_FR: ${{ secrets.TIKTOK_REFRESH_TOKEN_FR }}
+          TIKTOK_REFRESH_TOKEN_DE: ${{ secrets.TIKTOK_REFRESH_TOKEN_DE }}
+          TIKTOK_REFRESH_TOKEN_ES: ${{ secrets.TIKTOK_REFRESH_TOKEN_ES }}
+          TIKTOK_REFRESH_TOKEN_UK: ${{ secrets.TIKTOK_REFRESH_TOKEN_UK }}
+          TIKTOK_MODE: ${{ vars.TIKTOK_MODE || 'draft' }}
+          TIKTOK_PRIVACY: ${{ vars.TIKTOK_PRIVACY || 'SELF_ONLY' }}
         run: |
           python3 scripts/fetch_and_post.py publish
