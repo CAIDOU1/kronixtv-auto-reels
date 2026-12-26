@@ -1,9 +1,10 @@
 """Fetch today's top football fixtures (football-data.org + free ESPN public feeds),
-smart-pick the marquee clash, render 5 localized Reels, and auto-post across ALL 20 accounts:
+smart-pick the marquee clash, render 5 localized Reels, and auto-post across ALL 25 accounts:
 - 5 Instagram accounts (Reels, with settled 5.5s cover thumbnail)
 - 5 Facebook Pages (Reels, auto-fetching Page token from System User token)
 - 5 Threads profiles (Video posts, auto-fetching Threads User ID + 500-byte safe caption)
-- 5 YouTube channels (Shorts, pure requests resumable upload — zero extra libraries!)
+- 5 YouTube channels (Shorts, pure requests resumable upload)
+- 5 TikTok accounts (Content Posting API FILE_UPLOAD: Drafts mode or Direct Post mode!)
 
 Upgrades included:
 1. Clears yesterday's docs/reels/* before rendering -> NEVER re-posts stale videos on 0-match days.
@@ -14,8 +15,8 @@ Upgrades included:
 4. Smart marquee match scoring (big clubs + finals + top competitions get the golden border).
 5. Dynamic hashtags matching ONLY today's actual competitions.
 6. Sets thumb_offset="5500" on Instagram so the grid shows the settled 5.5s frame as the cover.
-7. Auto-posts to Facebook Pages Reels + Threads Video posts + YouTube Shorts.
-8. Automatic retries on transient API errors + per-account publish summary report.
+7. Auto-posts to Facebook Pages Reels + Threads + YouTube Shorts + TikTok.
+8. Automatic retries on transient API errors + per-account 25-line publish summary report.
 """
 import glob
 import os
@@ -31,6 +32,7 @@ ACCOUNTS = ["ma", "fr", "de", "es", "uk"]
 GRAPH_API_VERSION = "v21.0"
 THREADS_API_VERSION = "v1.0"
 THREADS_BASE = f"https://graph.threads.net/{THREADS_API_VERSION}"
+TIKTOK_BASE = "https://open.tiktokapis.com/v2"
 REELS_DIR = os.path.join("docs", "reels")
 AUDIO_PATH = os.path.join("assets", "audio.m4a")
 
@@ -376,7 +378,6 @@ def get_page_access_token(page_id, system_token):
 
 
 def publish_reel_to_facebook_page(page_id, system_token, video_url, caption):
-    """3-step Facebook Page Reels publishing flow using a public hosted video URL."""
     base = f"https://graph.facebook.com/{GRAPH_API_VERSION}"
     page_token = get_page_access_token(page_id, system_token)
 
@@ -428,7 +429,6 @@ def publish_reel_to_facebook_page(page_id, system_token, video_url, caption):
 
 
 def publish_video_to_threads(threads_token, video_url, caption):
-    """Auto-fetch Threads User ID, create VIDEO container, poll until FINISHED, and publish."""
     me_resp = requests.get(
         f"{THREADS_BASE}/me",
         params={"fields": "id", "access_token": threads_token},
@@ -491,7 +491,6 @@ def publish_video_to_threads(threads_token, video_url, caption):
 
 
 def publish_short_to_youtube(client_id, client_secret, refresh_token, mp4_path, caption, privacy_status="private"):
-    """Upload vertical MP4 as a YouTube Short via OAuth2 refresh token + resumable upload."""
     tok_resp = requests.post(
         "https://oauth2.googleapis.com/token",
         data={
@@ -513,7 +512,7 @@ def publish_short_to_youtube(client_id, client_secret, refresh_token, mp4_path, 
         "snippet": {
             "title": title,
             "description": description[:5000],
-            "categoryId": "17",  # Sports
+            "categoryId": "17",
         },
         "status": {
             "privacyStatus": privacy_status,
@@ -554,6 +553,80 @@ def publish_short_to_youtube(client_id, client_secret, refresh_token, mp4_path, 
     return up_resp.json().get("id", "uploaded")
 
 
+def publish_video_to_tiktok(client_key, client_secret, refresh_token, mp4_path, caption, mode="draft", privacy="SELF_ONLY"):
+    """Refresh TikTok access token and upload local MP4 via FILE_UPLOAD (no domain verification needed)."""
+    tok_resp = requests.post(
+        f"{TIKTOK_BASE}/oauth/token/",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        data={
+            "client_key": client_key,
+            "client_secret": client_secret,
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token,
+        },
+        timeout=20,
+    )
+    tok_data = tok_resp.json()
+    access_token = tok_data.get("access_token")
+    if not access_token:
+        raise RuntimeError(f"TikTok token refresh failed: {tok_data}")
+
+    file_size = os.path.getsize(mp4_path)
+    source_info = {
+        "source": "FILE_UPLOAD",
+        "video_size": file_size,
+        "chunk_size": file_size,
+        "total_chunk_count": 1,
+    }
+
+    if mode.lower() == "direct":
+        endpoint = f"{TIKTOK_BASE}/post/publish/video/init/"
+        body = {
+            "post_info": {
+                "title": caption[:2200],
+                "privacy_level": privacy,
+                "disable_duet": False,
+                "disable_comment": False,
+                "disable_stitch": False,
+            },
+            "source_info": source_info,
+        }
+    else:
+        endpoint = f"{TIKTOK_BASE}/post/publish/inbox/video/init/"
+        body = {"source_info": source_info}
+
+    init_resp = requests.post(
+        endpoint,
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json; charset=UTF-8",
+        },
+        json=body,
+        timeout=30,
+    )
+    init_data = init_resp.json()
+    data_obj = init_data.get("data") or {}
+    upload_url = data_obj.get("upload_url")
+    publish_id = data_obj.get("publish_id")
+    if not upload_url:
+        raise RuntimeError(f"TikTok init failed: {init_data}")
+
+    with open(mp4_path, "rb") as vf:
+        up_resp = requests.put(
+            upload_url,
+            headers={
+                "Content-Type": "video/mp4",
+                "Content-Length": str(file_size),
+                "Content-Range": f"bytes 0-{file_size - 1}/{file_size}",
+            },
+            data=vf,
+            timeout=180,
+        )
+    if up_resp.status_code not in (200, 201):
+        raise RuntimeError(f"TikTok upload PUT failed ({up_resp.status_code}): {up_resp.text[:300]}")
+    return publish_id or "uploaded"
+
+
 def mode_render():
     _clean_reels_dir()
     matches = fetch_todays_matches()
@@ -582,6 +655,10 @@ def mode_publish():
     yt_client_id = os.environ.get("YT_CLIENT_ID", "").strip()
     yt_client_secret = os.environ.get("YT_CLIENT_SECRET", "").strip()
     yt_privacy = os.environ.get("YT_PRIVACY", "private").strip() or "private"
+    tt_client_key = os.environ.get("TIKTOK_CLIENT_KEY", "").strip()
+    tt_client_secret = os.environ.get("TIKTOK_CLIENT_SECRET", "").strip()
+    tt_mode = os.environ.get("TIKTOK_MODE", "draft").strip() or "draft"
+    tt_privacy = os.environ.get("TIKTOK_PRIVACY", "SELF_ONLY").strip() or "SELF_ONLY"
 
     results = []
 
@@ -593,18 +670,19 @@ def mode_publish():
         meta_token = shared_meta_token or os.environ.get(f"IG_ACCESS_TOKEN_{key_u}", "").strip()
         threads_token = os.environ.get(f"THREADS_ACCESS_TOKEN_{key_u}", "").strip()
         yt_refresh = os.environ.get(f"YT_REFRESH_TOKEN_{key_u}", "").strip()
+        tt_refresh = os.environ.get(f"TIKTOK_REFRESH_TOKEN_{key_u}", "").strip()
 
         mp4_path = os.path.join(REELS_DIR, cfg["filename"])
         cap_path = mp4_path.replace(".mp4", "_caption.txt")
         if not os.path.exists(cap_path):
-            for plat in ("IG", "FB", "TH", "YT"):
+            for plat in ("IG", "FB", "TH", "YT", "TT"):
                 results.append((f"{cfg['handle']} [{plat}]", "SKIPPED (no matches today)"))
             continue
 
         with open(cap_path, "r", encoding="utf-8") as f:
             caption = f.read()
 
-        # YouTube Shorts uploads local MP4 directly (no need to wait for GitHub Pages)
+        # YouTube Shorts (direct local MP4 upload)
         if yt_client_id and yt_client_secret and yt_refresh and os.path.exists(mp4_path):
             try:
                 yt_id = publish_short_to_youtube(yt_client_id, yt_client_secret, yt_refresh, mp4_path, caption, yt_privacy)
@@ -614,6 +692,17 @@ def mode_publish():
                 results.append((f"{cfg['handle']} [YT]", f"ERROR ({exc})"))
         else:
             results.append((f"{cfg['handle']} [YT]", "SKIPPED (missing secret)"))
+
+        # TikTok (direct local MP4 FILE_UPLOAD)
+        if tt_client_key and tt_client_secret and tt_refresh and os.path.exists(mp4_path):
+            try:
+                tt_id = publish_video_to_tiktok(tt_client_key, tt_client_secret, tt_refresh, mp4_path, caption, tt_mode, tt_privacy)
+                results.append((f"{cfg['handle']} [TT]", f"UPLOADED ({tt_id}, {tt_mode})"))
+            except Exception as exc:
+                print(f"ERROR publishing TT {cfg['handle']}: {exc}")
+                results.append((f"{cfg['handle']} [TT]", f"ERROR ({exc})"))
+        else:
+            results.append((f"{cfg['handle']} [TT]", "SKIPPED (missing secret)"))
 
         # Meta platforms fetch from public GitHub Pages URL
         video_url = f"{pages_base_url}/reels/{cfg['filename']}?t={int(time.time())}"
