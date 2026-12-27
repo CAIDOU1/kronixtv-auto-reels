@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KronixTV Auto Poster — Official Integration</title>
+  <style>
+    :root {
+      --bg1: #040812;
+      --bg2: #071630;
+      --blue: #0a66ff;
+      --cyan: #00b4ff;
+      --gold: #ffbf00;
+      --text: #f4f8ff;
+      --muted: #94afd6;
+      --card: #0b1a36;
+      --border: #1c488a;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(160deg, var(--bg1), var(--bg2), #030a18);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      width: 100%;
+      max-width: 560px;
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      border-radius: 22px;
+      padding: 36px 32px;
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    .logo {
+      width: 68px;
+      height: 68px;
+      margin: 0 auto 18px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, var(--blue), var(--cyan));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 36px;
+      font-weight: 900;
+      color: #fff;
+      box-shadow: 0 0 28px rgba(0, 180, 255, 0.35);
+    }
+    h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.3px; }
+    h1 span { color: var(--cyan); }
+    .sub { color: var(--muted); font-size: 14px; margin-top: 8px; line-height: 1.5; }
+    .badge {
+      display: inline-block;
+      margin-top: 18px;
+      padding: 7px 16px;
+      border-radius: 999px;
+      background: rgba(0, 180, 255, 0.12);
+      border: 1px solid var(--cyan);
+      color: var(--cyan);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .box {
+      display: none;
+      margin-top: 22px;
+      padding: 16px;
+      border-radius: 14px;
+      background: #061024;
+      border: 1px solid var(--gold);
+      text-align: left;
+    }
+    .box strong { color: var(--gold); font-size: 13px; display: block; margin-bottom: 6px; }
+    .box code {
+      display: block;
+      font-size: 12px;
+      color: var(--text);
+      word-break: break-all;
+      line-height: 1.4;
+    }
+    .footer {
+      margin-top: 28px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      font-size: 13px;
+    }
+    .footer a { color: var(--muted); text-decoration: none; }
+    .footer a:hover { color: var(--cyan); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">K</div>
+    <h1>KRONIX <span>TV</span> Auto Poster</h1>
+    <p class="sub">
+      Internal automation portal for generating and publishing daily localized football matchday schedule videos across our 5 official KronixTV channels (MA, FR, DE, ES, UK).
+    </p>
+    <div class="badge" id="statusBadge">Official TikTok Integration</div>
+
+    <div class="box" id="authBox">
+      <strong>Authorization Code Received</strong>
+      <code id="authStatus">Account connected successfully. Copy the browser address bar URL into the Get TikTok Refresh Token workflow to finish linking.</code>
+    </div>
+
+    <div class="footer">
+      <a href="privacy.html">Privacy Policy</a>
+      <a href="https://kronixtv.com" target="_blank" rel="noopener">kronixtv.com</a>
+    </div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("code")) {
+      document.getElementById("statusBadge").textContent = "Authorization Complete ✓";
+      document.getElementById("authBox").style.display = "block";
+    }
+  </script>
+</body>
+</html>
