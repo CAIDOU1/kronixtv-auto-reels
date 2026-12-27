@@ -1,0 +1,115 @@
+name: KronixTV Extra Organic Content (Recap + Poll + Threads)
+
+on:
+  schedule:
+    # 09:17 UTC = 10:17 Morocco/CET, 09:17 UK (Yesterday's Results + Standings)
+    - cron: '17 9 * * *'
+    # 13:37 UTC = 14:37 Morocco/CET, 13:37 UK (Who Wins Tonight? Poll Card)
+    - cron: '37 13 * * *'
+    # 16:11 UTC = 17:11 Morocco/CET, 16:11 UK (Text-First Threads Matchday Hook)
+    - cron: '11 16 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Which format to run manually?'
+        required: true
+        type: choice
+        options:
+          - recap
+          - poll
+          - threads_text
+
+permissions:
+  contents: write
+
+jobs:
+  run-extra-content:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install system fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-dejavu-core fonts-liberation
+
+      - name: Install Python dependencies
+        run: |
+          pip install --quiet -r requirements.txt
+
+      - name: Determine mode
+        id: mode
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "target=${{ inputs.mode }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "17 9 * * *" ]; then
+            echo "target=recap" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "37 13 * * *" ]; then
+            echo "target=poll" >> "$GITHUB_OUTPUT"
+          else
+            echo "target=threads_text" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Render card images (recap / poll)
+        if: steps.mode.outputs.target == 'recap' || steps.mode.outputs.target == 'poll'
+        env:
+          FOOTBALL_DATA_API_KEY: ${{ secrets.FOOTBALL_DATA_API_KEY }}
+        run: |
+          mkdir -p docs/extras
+          python3 scripts/extra_content.py render_${{ steps.mode.outputs.target }}
+
+      - name: Commit & push generated cards to GitHub Pages
+        if: steps.mode.outputs.target == 'recap' || steps.mode.outputs.target == 'poll'
+        run: |
+          git config user.name "kronixtv-bot"
+          git config user.email "actions@github.com"
+          git add -A docs/extras/
+          if ! git diff --cached --quiet; then
+            git commit -m "Update extra card (${{ steps.mode.outputs.target }}) $(date -u +'%Y-%m-%d')"
+            git push
+          else
+            echo "No card changes to commit."
+          fi
+
+      - name: Publish Recap or Poll Cards (IG + FB + Threads)
+        if: vars.ENABLE_PUBLISH == 'true' && (steps.mode.outputs.target == 'recap' || steps.mode.outputs.target == 'poll')
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          IG_USER_ID_MA: ${{ secrets.IG_USER_ID_MA }}
+          IG_USER_ID_FR: ${{ secrets.IG_USER_ID_FR }}
+          IG_USER_ID_DE: ${{ secrets.IG_USER_ID_DE }}
+          IG_USER_ID_ES: ${{ secrets.IG_USER_ID_ES }}
+          IG_USER_ID_UK: ${{ secrets.IG_USER_ID_UK }}
+          FB_PAGE_ID_MA: ${{ secrets.FB_PAGE_ID_MA }}
+          FB_PAGE_ID_FR: ${{ secrets.FB_PAGE_ID_FR }}
+          FB_PAGE_ID_DE: ${{ secrets.FB_PAGE_ID_DE }}
+          FB_PAGE_ID_ES: ${{ secrets.FB_PAGE_ID_ES }}
+          FB_PAGE_ID_UK: ${{ secrets.FB_PAGE_ID_UK }}
+          THREADS_ACCESS_TOKEN_MA: ${{ secrets.THREADS_ACCESS_TOKEN_MA }}
+          THREADS_ACCESS_TOKEN_FR: ${{ secrets.THREADS_ACCESS_TOKEN_FR }}
+          THREADS_ACCESS_TOKEN_DE: ${{ secrets.THREADS_ACCESS_TOKEN_DE }}
+          THREADS_ACCESS_TOKEN_ES: ${{ secrets.THREADS_ACCESS_TOKEN_ES }}
+          THREADS_ACCESS_TOKEN_UK: ${{ secrets.THREADS_ACCESS_TOKEN_UK }}
+        run: |
+          python3 scripts/extra_content.py publish_${{ steps.mode.outputs.target }}
+
+      - name: Publish Text-First Threads Posts (all 5 accounts)
+        if: vars.ENABLE_PUBLISH == 'true' && steps.mode.outputs.target == 'threads_text'
+        env:
+          FOOTBALL_DATA_API_KEY: ${{ secrets.FOOTBALL_DATA_API_KEY }}
+          THREADS_ACCESS_TOKEN_MA: ${{ secrets.THREADS_ACCESS_TOKEN_MA }}
+          THREADS_ACCESS_TOKEN_FR: ${{ secrets.THREADS_ACCESS_TOKEN_FR }}
+          THREADS_ACCESS_TOKEN_DE: ${{ secrets.THREADS_ACCESS_TOKEN_DE }}
+          THREADS_ACCESS_TOKEN_ES: ${{ secrets.THREADS_ACCESS_TOKEN_ES }}
+          THREADS_ACCESS_TOKEN_UK: ${{ secrets.THREADS_ACCESS_TOKEN_UK }}
+        run: |
+          python3 scripts/extra_content.py threads_text
