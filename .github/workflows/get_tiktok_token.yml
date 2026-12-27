@@ -1,0 +1,78 @@
+name: Get TikTok Refresh Token
+
+on:
+  workflow_dispatch:
+    inputs:
+      account:
+        description: Which KronixTV account did you just authorize?
+        required: true
+        type: choice
+        options:
+          - MA
+          - FR
+          - DE
+          - ES
+          - UK
+      redirect_url:
+        description: Paste the FULL redirected URL (or just the code=)
+        required: true
+        type: string
+
+jobs:
+  exchange:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Exchange TikTok code and save refresh token to GitHub Secrets
+        env:
+          CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
+          CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+          GH_TOKEN: ${{ secrets.GH_SECRETS_PAT }}
+          ACCOUNT: ${{ inputs.account }}
+          RAW_INPUT: ${{ inputs.redirect_url }}
+        run: |
+          python3 - << 'EOF'
+          import os, subprocess, sys, urllib.parse, requests
+
+          raw = os.environ["RAW_INPUT"].strip()
+          if "code=" in raw:
+              parsed = urllib.parse.urlparse(raw)
+              code = urllib.parse.parse_qs(parsed.query).get("code", [""])[0]
+          else:
+              code = urllib.parse.unquote(raw)
+
+          if not code:
+              print("ERROR: Could not find code= in the URL you pasted.")
+              sys.exit(1)
+
+          resp = requests.post(
+              "https://open.tiktokapis.com/v2/oauth/token/",
+              headers={"Content-Type": "application/x-www-form-urlencoded"},
+              data={
+                  "client_key": os.environ["CLIENT_KEY"],
+                  "client_secret": os.environ["CLIENT_SECRET"],
+                  "code": code,
+                  "grant_type": "authorization_code",
+                  "redirect_uri": "https://caidou1.github.io/kronixtv-auto-reels/",
+              },
+              timeout=20,
+          )
+          data = resp.json()
+          refresh = data.get("refresh_token")
+          if not refresh:
+              print("ERROR from TikTok:", data)
+              sys.exit(1)
+
+          secret_name = f"TIKTOK_REFRESH_TOKEN_{os.environ['ACCOUNT']}"
+          proc = subprocess.run(
+              ["gh", "secret", "set", secret_name, "--body", refresh],
+              capture_output=True,
+              text=True,
+          )
+          if proc.returncode != 0:
+              print("ERROR saving secret:", proc.stderr)
+              sys.exit(1)
+
+          print(f"SUCCESS! Saved {secret_name} to your GitHub Secrets automatically.")
+          EOF
