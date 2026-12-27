@@ -29,6 +29,7 @@ jobs:
           CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
           CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
           GH_TOKEN: ${{ secrets.GH_SECRETS_PAT }}
+          REPO: ${{ github.repository }}
           ACCOUNT: ${{ inputs.account }}
           RAW_INPUT: ${{ inputs.redirect_url }}
         run: |
@@ -66,7 +67,7 @@ jobs:
 
           secret_name = f"TIKTOK_REFRESH_TOKEN_{os.environ['ACCOUNT']}"
           proc = subprocess.run(
-              ["gh", "secret", "set", secret_name, "--body", refresh],
+              ["gh", "secret", "set", secret_name, "--repo", os.environ["REPO"], "--body", refresh],
               capture_output=True,
               text=True,
           )
@@ -74,5 +75,5 @@ jobs:
               print("ERROR saving secret:", proc.stderr)
               sys.exit(1)
 
-          print(f"SUCCESS! Saved {secret_name} to your GitHub Secrets automatically.")
+          print(f"SUCCESS! Saved {secret_name} to {os.environ['REPO']} secrets automatically.")
           EOF
