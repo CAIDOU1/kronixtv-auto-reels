@@ -1,7 +1,19 @@
 Heutiger Fußball-Spielplan
 
-⚽ Porto vs CD Nacional — 21:45 (Primeira Liga)
-⚽ Marítimo vs Braga — 19:00 (Primeira Liga)
-⚽ Gil Vicente vs Arouca — 19:45 (Primeira Liga)
+⚽ Tottenham vs Brighton Hove — 20:30 (Premier League)
+⚽ Hull City vs Leeds United — 20:30 (Premier League)
+⚽ Everton vs Man City — 21:15 (Premier League)
+⚽ Casa Pia vs Famalicão — 19:45 (Primeira Liga)
+⚽ SL Benfica vs Sporting CP — 21:45 (Primeira Liga)
+⚽ Wrexham vs Blackburn — 19:00 (Championship)
+⚽ West Brom vs Preston NE — 20:45 (Championship)
+⚽ Bristol City vs Stoke — 20:45 (Championship)
+⚽ Burnley vs Lincoln City — 20:45 (Championship)
+⚽ Swansea vs QPR — 20:45 (Championship)
+⚽ Middlesbrough vs Bolton — 20:45 (Championship)
+⚽ Norwich vs Charlton — 20:45 (Championship)
+⚽ Derby County vs Sheffield Utd — 20:45 (Championship)
+⚽ Millwall vs Portsmouth — 20:45 (Championship)
+⚽ Watford vs Wolverhampton — 20:45 (Championship)
 
-#KronixTV #Fussball #SpieleDesTages #FussballHeute #PrimeiraLiga
+#KronixTV #Fussball #SpieleDesTages #FussballHeute #PremierLeague #PrimeiraLiga #Championship
