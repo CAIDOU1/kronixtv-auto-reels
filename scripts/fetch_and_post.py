@@ -21,6 +21,7 @@ Upgrades included:
 import glob
 import os
 import re
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -557,7 +558,7 @@ def publish_short_to_youtube(client_id, client_secret, refresh_token, mp4_path, 
     return up_resp.json().get("id", "uploaded")
 
 
-def publish_video_to_tiktok(client_key, client_secret, refresh_token, mp4_path, caption, mode="draft", privacy="SELF_ONLY"):
+def publish_video_to_tiktok(client_key, client_secret, refresh_token, mp4_path, caption, mode="draft", privacy="SELF_ONLY", secret_name=None):
     """Refresh TikTok access token and upload local MP4 via FILE_UPLOAD (no domain verification needed)."""
     tok_resp = requests.post(
         f"{TIKTOK_BASE}/oauth/token/",
@@ -574,6 +575,25 @@ def publish_video_to_tiktok(client_key, client_secret, refresh_token, mp4_path, 
     access_token = tok_data.get("access_token")
     if not access_token:
         raise RuntimeError(f"TikTok token refresh failed: {tok_data}")
+
+    # TikTok rotates refresh tokens on every refresh — persist the new one automatically!
+    new_refresh = tok_data.get("refresh_token")
+    gh_repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    gh_token = os.environ.get("GH_TOKEN", "").strip()
+    if secret_name and new_refresh and new_refresh != refresh_token and gh_repo and gh_token:
+        try:
+            env = os.environ.copy()
+            env["GH_TOKEN"] = gh_token
+            subprocess.run(
+                ["gh", "secret", "set", secret_name, "--repo", gh_repo],
+                input=new_refresh,
+                text=True,
+                check=True,
+                env=env,
+            )
+            print(f"  Auto-saved rotated TikTok refresh token to {secret_name}")
+        except Exception as save_exc:
+            print(f"  WARNING: Could not auto-save rotated {secret_name}: {save_exc}")
 
     file_size = os.path.getsize(mp4_path)
     source_info = {
@@ -700,7 +720,7 @@ def mode_publish():
         # TikTok (direct local MP4 FILE_UPLOAD)
         if tt_client_key and tt_client_secret and tt_refresh and os.path.exists(mp4_path):
             try:
-                tt_id = publish_video_to_tiktok(tt_client_key, tt_client_secret, tt_refresh, mp4_path, caption, tt_mode, tt_privacy)
+                tt_id = publish_video_to_tiktok(tt_client_key, tt_client_secret, tt_refresh, mp4_path, caption, tt_mode, tt_privacy, secret_name=f"TIKTOK_REFRESH_TOKEN_{key_u}")
                 results.append((f"{cfg['handle']} [TT]", f"UPLOADED ({tt_id}, {tt_mode})"))
             except Exception as exc:
                 print(f"ERROR publishing TT {cfg['handle']}: {exc}")
