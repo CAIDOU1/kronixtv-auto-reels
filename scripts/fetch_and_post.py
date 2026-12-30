@@ -294,17 +294,21 @@ def build_dynamic_caption(account_key, base_caption, matches):
     return "\n".join(lines)
 
 
-def wait_for_public_url(video_url, timeout=180):
+def wait_for_public_url(video_url, expected_size=None, timeout=240):
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
-            r = requests.head(video_url, timeout=10, allow_redirects=True)
+            probe_url = f"{video_url}&chk={int(time.time())}" if "?" in video_url else f"{video_url}?chk={int(time.time())}"
+            r = requests.head(probe_url, timeout=10, allow_redirects=True)
             if r.status_code == 200:
-                print(f"Video live at {video_url}")
-                return True
+                cl = r.headers.get("Content-Length")
+                if expected_size is None or (cl and int(cl) == expected_size):
+                    print(f"Fresh video live at {video_url} ({cl or 'unknown'} bytes)")
+                    return True
+                print(f"Waiting for GitHub Pages deploy (remote={cl} vs local={expected_size} bytes)...")
         except Exception:
             pass
-        time.sleep(10)
+        time.sleep(12)
     return False
 
 
@@ -707,7 +711,8 @@ def mode_publish():
         # Meta platforms fetch from public GitHub Pages URL
         video_url = f"{pages_base_url}/reels/{cfg['filename']}?t={int(time.time())}"
         print(f"Waiting for public URL for {cfg['handle']}: {video_url}")
-        if not wait_for_public_url(video_url, timeout=180):
+        expected_size = os.path.getsize(mp4_path) if os.path.exists(mp4_path) else None
+        if not wait_for_public_url(video_url, expected_size=expected_size, timeout=240):
             for plat in ("IG", "FB", "TH"):
                 results.append((f"{cfg['handle']} [{plat}]", "FAILED (URL timeout)"))
             continue
