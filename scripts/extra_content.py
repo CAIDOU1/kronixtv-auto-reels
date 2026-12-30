@@ -555,6 +555,9 @@ def publish_threads_text(token, text):
 def mode_render_recap():
     _clean_prefix("recap")
     results = fetch_yesterdays_results()
+    if not results:
+        print("No finished tracked matches yesterday. Skipping recap cards (avoids repeating frozen league tables).")
+        return
     standings_cache = {}
     for key in ACCOUNTS:
         cfg = LOCALES[key]
@@ -563,8 +566,8 @@ def mode_render_recap():
             standings_cache[code] = fetch_standings(code)
             time.sleep(1.5)
         st = standings_cache[code]
-        if not results and not st:
-            print(f"Skipping recap for {key}: no results or standings.")
+        if not st:
+            print(f"Skipping recap for {key}: no standings available.")
             continue
         out_png = os.path.join(EXTRAS_DIR, f"recap_{key}.png")
         render_recap_card(key, results, st, out_png)
