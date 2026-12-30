@@ -93,5 +93,6 @@ jobs:
           TIKTOK_REFRESH_TOKEN_UK: ${{ secrets.TIKTOK_REFRESH_TOKEN_UK }}
           TIKTOK_MODE: ${{ vars.TIKTOK_MODE || 'draft' }}
           TIKTOK_PRIVACY: ${{ vars.TIKTOK_PRIVACY || 'SELF_ONLY' }}
+          GH_TOKEN: ${{ secrets.GH_SECRETS_PAT }}
         run: |
           python3 scripts/fetch_and_post.py publish
